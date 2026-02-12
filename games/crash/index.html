@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Moon Crash</title>
+    <link rel="stylesheet" href="../../style.css">
+</head>
+
+<body>
+    <div class="game-page-container">
+        <nav class="game-nav">
+            <a href="../../index.html" class="btn-back">
+                < Back to Lobby</a>
+                    <div class="balance-display"><span class="balance-amount">...</span> <i class="fas fa-gem"></i>
+                    </div>
+        </nav>
+
+        <div class="game-main-area">
+            <div
+                style="position: relative; width: 800px; height: 400px; background: #0a0b1e; border: 2px solid var(--primary); border-radius: 10px; overflow: hidden;">
+                <canvas id="gameCanvas" width="800" height="400"></canvas>
+                <div id="multiplier-display"
+                    style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 5rem; font-weight: bold; text-shadow: 0 0 20px rgba(255,255,255,0.5);">
+                    1.00x</div>
+                <div id="crashed-text"
+                    style="position: absolute; top: 65%; left: 50%; transform: translate(-50%, -50%); color: var(--danger); font-size: 2rem; display: none;">
+                    CRASHED</div>
+            </div>
+
+            <div class="game-controls-panel">
+                <input type="number" id="betInput" class="bet-input" value="100">
+                <button id="playBtn" class="btn-primary big-btn">PLAY</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initShared, userBalance, updateBalance, logGameResult, showToast } from '../../shared.js';
+        initShared();
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const multiplierDisplay = document.getElementById('multiplier-display');
+        const crashedText = document.getElementById('crashed-text');
+        const playBtn = document.getElementById('playBtn');
+        const betInput = document.getElementById('betInput');
+
+        let multiplier = 1.00;
+        let running = false;
+        let crashed = false;
+        let crashPoint = 0;
+        let animationFrame;
+        let gameStartTime;
+
+        // Visuals
+        const stars = [];
+        for (let i = 0; i < 100; i++) stars.push({ x: Math.random() * 800, y: Math.random() * 400, s: Math.random() * 2 });
+
+        function drawBackground() {
+            ctx.fillStyle = '#0a0b1e';
+            ctx.fillRect(0, 0, 800, 400);
+
+            // Stars
+            ctx.fillStyle = 'rgba(255,255,255,0.5)';
+            stars.forEach(s => {
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.s, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Grid
+            ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+            ctx.beginPath();
+            for (let i = 0; i < 800; i += 50) { ctx.moveTo(i, 0); ctx.lineTo(i, 400); }
+            for (let i = 0; i < 400; i += 50) { ctx.moveTo(0, i); ctx.lineTo(800, i); }
+            ctx.stroke();
+        }
+
+        function drawGraph(progress) {
+            // Draw curve
+            ctx.beginPath();
+            ctx.moveTo(0, 400);
+            // Fake plot for visual
+            ctx.quadraticCurveTo(400, 400, 700, 400 - (multiplier * 20));
+
+            ctx.strokeStyle = crashed ? 'var(--danger)' : 'var(--accent)';
+            ctx.lineWidth = 5;
+            ctx.stroke();
+        }
+
+        function loop() {
+            if (!running) return;
+
+            const elapsed = (Date.now() - gameStartTime) / 1000;
+            // Formula: e^(0.06 * t) approx
+            multiplier = Math.pow(Math.E, 0.06 * elapsed);
+
+            multiplierDisplay.textContent = multiplier.toFixed(2) + 'x';
+
+            drawBackground();
+
+            // Rocket
+            const rocketX = Math.min(elapsed * 50, 750);
+            const rocketY = 400 - Math.min((multiplier - 1) * 50, 380);
+
+            ctx.beginPath();
+            ctx.moveTo(0, 400);
+            ctx.lineTo(rocketX, rocketY);
+            ctx.strokeStyle = '#00cec9';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Rocket Icon
+            ctx.font = '20px Arial';
+            ctx.fillText('🚀', rocketX, rocketY);
+
+            if (multiplier >= crashPoint) {
+                crash();
+            } else {
+                animationFrame = requestAnimationFrame(loop);
+            }
+        }
+
+        function crash() {
+            running = false;
+            crashed = true;
+            multiplierDisplay.style.color = 'var(--danger)';
+            crashedText.style.display = 'block';
+            playBtn.textContent = 'PLAY';
+            playBtn.classList.remove('btn-cashout');
+            playBtn.disabled = false;
+            showToast(`Crashed at ${crashPoint.toFixed(2)}x`, 'error');
+            logGameResult('Crash', parseInt(betInput.value), 0);
+        }
+
+        playBtn.onclick = async () => {
+            if (running) {
+                // Cashout
+                const bet = parseInt(betInput.value);
+                const win = Math.floor(bet * multiplier);
+                running = false;
+                cancelAnimationFrame(animationFrame);
+                await updateBalance(win);
+                showToast(`Won ${win}`, 'success');
+                logGameResult('Crash', bet, win);
+                playBtn.textContent = 'PLAY';
+                playBtn.classList.remove('btn-cashout');
+                playBtn.disabled = true;
+                setTimeout(() => playBtn.disabled = false, 1000);
+            } else {
+                // Start
+                const bet = parseInt(betInput.value);
+                if (isNaN(bet) || bet <= 0) return;
+                if (bet > userBalance) return showToast('Insufficient funds', 'error');
+
+                await updateBalance(-bet);
+
+                running = true;
+                crashed = false;
+                gameStartTime = Date.now();
+                multiplier = 1.00;
+
+                // RIGGED LOGIC: House Always Wins (Mostly)
+                const r = Math.random();
+                if (r < 0.60) {
+                    // 60% chance to crash VERY early (1.00x - 1.20x)
+                    crashPoint = 1.00 + Math.random() * 0.2;
+                } else if (r < 0.90) {
+                    // 30% chance to crash mid (1.20x - 2.00x)
+                    crashPoint = 1.2 + Math.random() * 0.8;
+                } else {
+                    // 10% chance to go high
+                    crashPoint = 2.0 + Math.random() * 3.0;
+                }
+
+                multiplierDisplay.textContent = '1.00x';
+                multiplierDisplay.style.color = 'white';
+                crashedText.style.display = 'none';
+
+                playBtn.textContent = 'CASHOUT';
+                playBtn.classList.add('btn-cashout');
+
+                loop();
+            }
+        };
+
+        drawBackground();
+    </script>
+</body>
+
+</html>

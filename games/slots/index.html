@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Slots</title>
+    <link rel="stylesheet" href="../../style.css">
+    <style>
+        .slots-frame {
+            background: linear-gradient(135deg, #111, #222);
+            padding: 30px;
+            border-radius: 20px;
+            border: 4px solid #f1c40f;
+            box-shadow: 0 0 50px rgba(241, 196, 15, 0.4), inset 0 0 20px rgba(0, 0, 0, 0.8);
+            display: flex;
+            gap: 15px;
+            position: relative;
+        }
+
+        .reel-window {
+            width: 100px;
+            height: 150px;
+            overflow: hidden;
+            background: #fff;
+            border-radius: 8px;
+            position: relative;
+            box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.6);
+            border: 2px solid #333;
+        }
+
+        .reel-strip {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            will-change: transform, filter;
+        }
+
+        .symbol {
+            height: 150px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 4.5rem;
+            text-shadow: 2px 2px 0px rgba(0, 0, 0, 0.1);
+        }
+
+        .win-overlay {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            font-size: 4rem;
+            color: #f1c40f;
+            font-weight: bold;
+            text-shadow: 0 0 20px #e67e22;
+            z-index: 100;
+            transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            pointer-events: none;
+            white-space: nowrap;
+        }
+
+        .win-overlay.show {
+            transform: translate(-50%, -50%) scale(1);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="game-page-container">
+        <nav class="game-nav">
+            <a href="../../index.html" class="btn-back">
+                < Back to Lobby</a>
+                    <div class="balance-display"><span class="balance-amount">...</span> <i class="fas fa-gem"></i>
+                    </div>
+        </nav>
+
+        <div class="game-main-area">
+            <div style="position:relative;">
+                <div class="slots-frame">
+                    <div class="reel-window">
+                        <div id="strip1" class="reel-strip"></div>
+                    </div>
+                    <div class="reel-window">
+                        <div id="strip2" class="reel-strip"></div>
+                    </div>
+                    <div class="reel-window">
+                        <div id="strip3" class="reel-strip"></div>
+                    </div>
+                </div>
+                <div id="win-msg" class="win-overlay">BIG WIN!</div>
+            </div>
+
+            <div class="game-controls-panel">
+                <input type="number" id="betInput" class="bet-input" value="50">
+                <button id="spinBtn" class="btn-primary big-btn"
+                    style="background: linear-gradient(to bottom, #e74c3c, #c0392b); box-shadow: 0 5px 0 #96281b;">SPIN</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initShared, userBalance, updateBalance, logGameResult, showToast } from '../../shared.js';
+        initShared();
+
+        const symbols = ['7️⃣', '🍒', '💎', '🔔', '🍋', '🍇', '⭐'];
+        const stripHeight = 150;
+        const strips = [document.getElementById('strip1'), document.getElementById('strip2'), document.getElementById('strip3')];
+        const spinBtn = document.getElementById('spinBtn');
+        const betInput = document.getElementById('betInput');
+        const winMsg = document.getElementById('win-msg');
+
+        // Initial Setup
+        strips.forEach(strip => {
+            const startSymbol = symbols[Math.floor(Math.random() * symbols.length)];
+            strip.innerHTML = `<div class="symbol">${startSymbol}</div>`;
+        });
+
+        spinBtn.onclick = async () => {
+            const bet = parseInt(betInput.value);
+            if (isNaN(bet) || bet <= 0) return;
+            if (bet > userBalance) return showToast('No funds', 'error');
+
+            await updateBalance(-bet);
+            spinBtn.disabled = true;
+            spinBtn.style.transform = "translateY(5px)";
+            winMsg.classList.remove('show');
+
+            // Predetermine result - RIGGED
+            let results = [];
+            const rand = Math.random();
+            if (rand < 0.85) { // 85% Loss
+                let r1 = symbols[Math.floor(Math.random() * symbols.length)];
+                let r2 = symbols[Math.floor(Math.random() * symbols.length)];
+                let r3 = symbols[Math.floor(Math.random() * symbols.length)];
+                // Ensure mismatched
+                while (r1 === r2 && r2 === r3) r3 = symbols[Math.floor(Math.random() * symbols.length)];
+                results = [r1, r2, r3];
+                // Force near miss sometimes?
+                if (Math.random() < 0.3) { results[0] = results[1]; }
+            } else if (rand < 0.98) { // 13% Small Win (Pair)
+                const s = symbols[Math.floor(Math.random() * symbols.length)];
+                const s2 = symbols.filter(x => x !== s)[0];
+                results = [s, s, s2]; // Pair
+            } else { // 2% Jackpot (3 of a kind)
+                const s = symbols[Math.floor(Math.random() * symbols.length)];
+                results = [s, s, s];
+            }
+
+            // Generate visual strips
+            for (let i = 0; i < 3; i++) {
+                const strip = strips[i];
+                const targetSymbol = results[i];
+
+                let newHtml = strip.innerHTML;
+                for (let k = 0; k < 30; k++) {
+                    const s = (k === 29) ? targetSymbol : symbols[Math.floor(Math.random() * symbols.length)];
+                    newHtml += `<div class="symbol">${s}</div>`;
+                }
+                strip.innerHTML = newHtml;
+
+                // Spin Animation with Blur
+                setTimeout(() => {
+                    const dist = 30 * stripHeight;
+                    strip.style.transition = `transform ${1.5 + i * 0.5}s cubic-bezier(0.5, 0, 0.2, 1), filter 0.5s`;
+                    strip.style.filter = 'blur(4px)';
+                    strip.style.transform = `translateY(-${dist}px)`;
+
+                    setTimeout(() => {
+                        strip.style.filter = 'blur(0px)';
+                    }, (1500 + i * 500) - 300);
+
+                }, 50);
+            }
+
+            // After Spins
+            setTimeout(async () => {
+                const [r1, r2, r3] = results;
+                let win = 0;
+
+                if (r1 === r2 && r2 === r3) {
+                    win = bet * 20;
+                    if (r1 === '7️⃣') win = bet * 50;
+
+                    winMsg.textContent = win >= bet * 50 ? "JACKPOT!!" : "BIG WIN!";
+                    winMsg.classList.add('show');
+                    showToast(`WON ${win}`, 'success');
+                } else if (r1 === r2 || r2 === r3 || r1 === r3) {
+                    win = Math.floor(bet * 1.5);
+                    showToast(`Small Win ${win}`, 'success');
+                }
+
+                if (win > 0) {
+                    await updateBalance(win);
+                    logGameResult('Slots', bet, win);
+                } else {
+                    logGameResult('Slots', bet, 0);
+                }
+
+                spinBtn.disabled = false;
+                spinBtn.style.transform = "translateY(0)";
+
+                // Cleanup visuals
+                strips.forEach((strip, i) => {
+                    strip.style.transition = 'none';
+                    strip.innerHTML = `<div class="symbol">${results[i]}</div>`;
+                    strip.style.transform = 'translateY(0px)';
+                });
+
+            }, 3500);
+        };
+    </script>
+</body>
+
+</html>

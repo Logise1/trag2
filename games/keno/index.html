@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Keno</title>
+    <link rel="stylesheet" href="../../style.css">
+    <style>
+        .keno-grid {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            gap: 10px;
+            max-width: 600px;
+            margin: 0 auto;
+        }
+
+        .keno-cell {
+            width: 50px;
+            height: 50px;
+            background: #2d3436;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 1.2rem;
+            transition: all 0.2s;
+            box-shadow: 0 4px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        .keno-cell:hover {
+            transform: translateY(-2px);
+            background: #3d4648;
+        }
+
+        .keno-cell.selected {
+            background: var(--primary);
+            box-shadow: 0 0 15px var(--primary);
+            color: white;
+            border: 1px solid white;
+        }
+
+        .keno-cell.hit {
+            background: var(--accent);
+            color: black;
+            animation: pop 0.3s;
+        }
+
+        .keno-cell.miss {
+            background: #555;
+            opacity: 0.5;
+        }
+
+        @keyframes pop {
+            0% {
+                transform: scale(1);
+            }
+
+            50% {
+                transform: scale(1.2);
+            }
+
+            100% {
+                transform: scale(1);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="game-page-container">
+        <nav class="game-nav">
+            <a href="../../index.html" class="btn-back">
+                < Back to Lobby</a>
+                    <div class="balance-display"><span class="balance-amount">...</span> <i class="fas fa-gem"></i>
+                    </div>
+        </nav>
+
+        <div class="game-main-area">
+            <div id="grid" class="keno-grid"></div>
+
+            <div class="game-controls-panel">
+                <input type="number" id="betInput" class="bet-input" value="50">
+                <button class="btn-primary" onclick="clearSelection()" style="background:#444">CLEAR</button>
+                <button id="playBtn" class="btn-primary big-btn" onclick="play()">PLAY</button>
+            </div>
+            <div style="margin-top:20px; color:var(--text-dim)">Pick 1 to 10 numbers</div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initShared, userBalance, updateBalance, logGameResult, showToast } from '../../shared.js';
+        initShared();
+
+        const grid = document.getElementById('grid');
+        const betInput = document.getElementById('betInput');
+        const playBtn = document.getElementById('playBtn');
+
+        let selection = [];
+        let playing = false;
+
+        function init() {
+            grid.innerHTML = '';
+            for (let i = 1; i <= 40; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'keno-cell';
+                cell.textContent = i;
+                cell.onclick = () => pick(i);
+                cell.id = `cell-${i}`;
+                grid.appendChild(cell);
+            }
+        }
+
+        window.pick = (n) => {
+            if (playing) return;
+            if (selection.includes(n)) {
+                selection = selection.filter(x => x !== n);
+                document.getElementById(`cell-${n}`).classList.remove('selected');
+            } else {
+                if (selection.length >= 10) return;
+                selection.push(n);
+                document.getElementById(`cell-${n}`).classList.add('selected');
+            }
+        };
+
+        window.clearSelection = () => {
+            if (playing) return;
+            selection.forEach(n => document.getElementById(`cell-${n}`).classList.remove('selected'));
+            selection = [];
+        };
+
+        window.play = async () => {
+            if (selection.length === 0) return showToast('Pick numbers!', 'info');
+            const bet = parseInt(betInput.value);
+            if (isNaN(bet) || bet <= 0) return;
+            if (bet > userBalance) return showToast('No funds', 'error');
+
+            await updateBalance(-bet);
+            playing = true;
+            playBtn.disabled = true;
+
+            // House Always Wins Logic - Rig Matches low
+            // 70% chance to force 0 hits
+            // 20% to force 1 hit
+            // 10% to follow random stats (Game is hard anyway)
+
+            let forcedHits = 0;
+            const r = Math.random();
+            if (r < 0.7) forcedHits = 0;
+            else if (r < 0.9) forcedHits = 1;
+            else forcedHits = Math.floor(Math.random() * 3); // 0, 1, 2
+
+            // Draw 10 numbers such that they overlap 'forcedHits' times with 'selection'
+            const drawn = [];
+            const shuffledSel = [...selection].sort(() => Math.random() - 0.5);
+
+            // Add forced matches
+            for (let i = 0; i < forcedHits; i++) {
+                if (shuffledSel[i]) drawn.push(shuffledSel[i]);
+            }
+
+            // Fill rest
+            while (drawn.length < 10) {
+                const n = Math.floor(Math.random() * 40) + 1;
+                // Ensure unique and avoids unintentional extra matches
+                if (!drawn.includes(n)) {
+                    // Check if this random number is in selection
+                    if (selection.includes(n)) {
+                        // If we already met forcedHits, skip this number
+                        // (Technically we might want to allow random extra hits if we rely on "House Edge" 
+                        // but user asked for "House Always Wins", so strictly enforce low hits)
+                        if (drawn.filter(x => selection.includes(x)).length < forcedHits) {
+                            drawn.push(n);
+                        }
+                    } else {
+                        drawn.push(n);
+                    }
+                }
+            }
+
+            // Reset visual state (remove hit/miss classes)
+            document.querySelectorAll('.keno-cell').forEach(c => {
+                c.classList.remove('hit', 'miss');
+            });
+
+            let i = 0;
+            const interval = setInterval(async () => {
+                const n = drawn[i];
+                const cell = document.getElementById(`cell-${n}`);
+
+                if (selection.includes(n)) {
+                    cell.classList.add('hit');
+                } else {
+                    cell.classList.add('miss');
+                    // Briefly highlight
+                    cell.style.background = '#e74c3c';
+                    setTimeout(() => cell.style.background = '#555', 200);
+                }
+
+                i++;
+                if (i >= 10) {
+                    clearInterval(interval);
+
+                    // Count Matches
+                    const matches = drawn.filter(x => selection.includes(x)).length;
+
+                    // Simple Payout Logic (for 10 picks) -> 0 matches = 0x, 4+ = win
+                    // Win Threshold usually 4 hits for 10 picks
+                    let win = 0;
+                    if (matches >= 4) {
+                        win = bet * matches; // Simple multiplier
+                        await updateBalance(win);
+                        showToast(`WIN ${win} (${matches} hits)`, 'success');
+                        logGameResult('Keno', bet, win);
+                    } else {
+                        showToast(`0 Win (${matches} hits)`, 'error');
+                        logGameResult('Keno', bet, 0);
+                    }
+
+                    playing = false;
+                    playBtn.disabled = false;
+                }
+            }, 300);
+        };
+
+        init();
+    </script>
+</body>
+
+</html>

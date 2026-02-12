@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEON CASINO - Lobby</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Outfit:wght@700&display=swap"
+        rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+
+<body>
+
+    <!-- Auth -->
+    <div id="auth-section" class="auth-container">
+        <div class="glass-panel">
+            <h1 class="logo"><i class="fas fa-dice-d20"></i> NEON BET</h1>
+            <form id="auth-form">
+                <div class="input-group"><input type="text" id="username" placeholder="Username" required></div>
+                <div class="input-group"><input type="password" id="password" placeholder="Password" required></div>
+                <button type="submit" class="btn-primary" id="auth-btn">ENTER</button>
+            </form>
+            <div class="auth-toggle" id="toggle-auth-mode">Create Account</div>
+            <div id="auth-message" style="text-align: center; margin-top: 15px; color: var(--danger);"></div>
+        </div>
+    </div>
+
+    <!-- Lobby -->
+    <div id="lobby-section" class="dashboard-layout hidden">
+        <aside class="sidebar">
+            <div class="logo"><i class="fas fa-dice-d20"></i></div>
+            <div class="balance-card">
+                <div style="font-size:0.8rem; color:var(--text-dim);">BOX</div>
+                <div class="balance-amount" style="font-size:1.5rem; color:var(--gold);">Loading...</div>
+            </div>
+            <div id="history-list" style="margin-top:20px; font-size:0.8rem; color:var(--text-dim); overflow-y:auto;">
+                <!-- Recent history -->
+            </div>
+            <div style="flex-grow:1;"></div>
+            <button id="logout-btn" class="btn-primary" style="background:var(--danger);">LOGOUT</button>
+        </aside>
+
+        <main class="main-content">
+            <h2>GAMES</h2>
+            <div class="game-grid">
+                <a href="games/crash/index.html" class="game-card"><i class="fas fa-rocket game-icon"></i>
+                    <div class="game-title">Moon Crash</div>
+                </a>
+                <a href="games/roulette/index.html" class="game-card"><i class="fas fa-dharmachakra game-icon"></i>
+                    <div class="game-title">Roulette</div>
+                </a>
+                <a href="games/slots/index.html" class="game-card"><i class="fas fa-grip-horizontal game-icon"></i>
+                    <div class="game-title">Slots</div>
+                </a>
+                <a href="games/flip/index.html" class="game-card"><i class="fas fa-coins game-icon"></i>
+                    <div class="game-title">Coin Flip</div>
+                </a>
+                <a href="games/mines/index.html" class="game-card"><i class="fas fa-bomb game-icon"></i>
+                    <div class="game-title">Mines</div>
+                </a>
+                <a href="games/tower/index.html" class="game-card"><i class="fas fa-building game-icon"></i>
+                    <div class="game-title">Tower</div>
+                </a>
+                <a href="games/plinko/index.html" class="game-card"><i class="fas fa-circle-notch game-icon"></i>
+                    <div class="game-title">Plinko</div>
+                </a>
+                <a href="games/dice/index.html" class="game-card"><i class="fas fa-dice game-icon"></i>
+                    <div class="game-title">Dice</div>
+                </a>
+                <a href="games/blackjack/index.html" class="game-card"><i class="fas fa-spade game-icon"></i>
+                    <div class="game-title">Blackjack</div>
+                </a>
+                <a href="games/keno/index.html" class="game-card"><i class="fas fa-th game-icon"></i>
+                    <div class="game-title">Keno</div>
+                </a>
+            </div>
+        </main>
+
+        <aside class="sidebar">
+            <h3>Leaderboard</h3>
+            <div id="leaderboard">Loading...</div>
+        </aside>
+    </div>
+
+    <script type="module">
+        import { initShared, auth, db, showToast } from './shared.js';
+        import { signInWithEmailAndPassword, createUserWithEmailAndPassword } from './firebase-config.js';
+        import { setDoc, doc, collection, query, orderBy, limit, onSnapshot } from './firebase-config.js';
+
+        initShared();
+
+        // Specific Auth Logic for Login Page
+        const authForm = document.getElementById('auth-form');
+        const usernameInput = document.getElementById('username');
+        const passwordInput = document.getElementById('password');
+        const authBtn = document.getElementById('auth-btn');
+        const toggleAuthBtn = document.getElementById('toggle-auth-mode');
+        let isRegistering = false;
+
+        toggleAuthBtn.addEventListener('click', () => {
+            isRegistering = !isRegistering;
+            authBtn.textContent = isRegistering ? "CREATE ACCOUNT" : "ENTER";
+            toggleAuthBtn.textContent = isRegistering ? "Login" : "Create Account";
+        });
+
+        authForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = usernameInput.value;
+            const email = `${username}@gmail.com`;
+            const password = passwordInput.value;
+
+            try {
+                if (isRegistering) {
+                    const cred = await createUserWithEmailAndPassword(auth, email, password);
+                    await setDoc(doc(db, "users", cred.user.uid), {
+                        username: username,
+                        diamonds: 1000,
+                        createdAt: Date.now()
+                    });
+                } else {
+                    await signInWithEmailAndPassword(auth, email, password);
+                }
+            } catch (error) {
+                showToast(error.message, 'error');
+            }
+        });
+
+        // Live Leaderboard
+        const leaderboard = document.getElementById('leaderboard');
+        const q = query(collection(db, "users"), orderBy("diamonds", "desc"), limit(10));
+        onSnapshot(q, (snapshot) => {
+            leaderboard.innerHTML = '';
+            snapshot.forEach(doc => {
+                const d = doc.data();
+                const div = document.createElement('div');
+                div.className = 'leaderboard-item';
+                div.innerHTML = `<span>${d.username}</span><span style="color:var(--gold)">${d.diamonds}</span>`;
+                leaderboard.appendChild(div);
+            });
+        });
+
+        // Live History (Global or Personal - Personal for now to reduce reads)
+        // Actually user asked for "history", let's show global recent wins maybe?
+        // Or just let shared.js handle personal history if we add a listener.
+        // Let's keep it simple for now.
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Roulette</title>
+    <link rel="stylesheet" href="../../style.css">
+    <style>
+        .wheel-container {
+            position: relative;
+            margin: 20px;
+        }
+
+        .wheel {
+            width: 350px;
+            height: 350px;
+            border-radius: 50%;
+            border: 10px solid #d35400;
+            background: conic-gradient(var(--danger) 0deg 30deg,
+                    #2d3436 30deg 60deg,
+                    var(--danger) 60deg 90deg,
+                    #2d3436 90deg 120deg,
+                    var(--danger) 120deg 150deg,
+                    #2d3436 150deg 180deg,
+                    var(--danger) 180deg 210deg,
+                    #2d3436 210deg 240deg,
+                    var(--danger) 240deg 270deg,
+                    #2d3436 270deg 300deg,
+                    var(--danger) 300deg 330deg,
+                    #2d3436 330deg 360deg);
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.5);
+        }
+
+        .pointer {
+            position: absolute;
+            top: -10px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 0;
+            height: 0;
+            border-left: 15px solid transparent;
+            border-right: 15px solid transparent;
+            border-top: 25px solid white;
+            z-index: 10;
+        }
+
+        .center-hub {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 50px;
+            height: 50px;
+            background: gold;
+            border-radius: 50%;
+            box-shadow: 0 0 10px gold;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="game-page-container">
+        <nav class="game-nav">
+            <a href="../../index.html" class="btn-back">
+                < Back to Lobby</a>
+                    <div class="balance-display"><span class="balance-amount">...</span> <i class="fas fa-gem"></i>
+                    </div>
+        </nav>
+
+        <div class="game-main-area">
+            <div class="wheel-container">
+                <div class="pointer"></div>
+                <div id="wheel" class="wheel"></div>
+                <div class="center-hub"></div>
+            </div>
+
+            <div id="win-display" style="height: 40px; font-size: 2rem; margin-bottom: 20px;"></div>
+
+            <div class="game-controls-panel">
+                <input type="number" id="betInput" class="bet-input" value="100">
+                <button class="btn-primary" style="background:#e74c3c" onclick="spin('red')">RED (2x)</button>
+                <button class="btn-primary" style="background:#2d3436" onclick="spin('black')">BLACK (2x)</button>
+                <button class="btn-primary" style="background:#27ae60" onclick="spin('green')">GREEN (14x)</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initShared, userBalance, updateBalance, logGameResult, showToast } from '../../shared.js';
+        initShared();
+
+        const wheel = document.getElementById('wheel');
+        const betInput = document.getElementById('betInput');
+
+        let spinning = false;
+
+        window.spin = async (choice) => {
+            if (spinning) return;
+            const bet = parseInt(betInput.value);
+            if (isNaN(bet) || bet <= 0) return;
+            if (bet > userBalance) return showToast('No funds', 'error');
+
+            await updateBalance(-bet);
+            spinning = true;
+            document.getElementById('win-display').textContent = '';
+
+            const spins = 5;
+            const degrees = spins * 360 + Math.random() * 360;
+            wheel.style.transition = 'transform 3s cubic-bezier(0.1, 0.7, 0.1, 1)';
+            wheel.style.transform = `rotate(${degrees}deg)`;
+
+            setTimeout(async () => {
+                // Determine result - RIGGED
+                let result;
+                const r = Math.random();
+
+                // 80% chance to force loss
+                if (r < 0.8) {
+                    const loseOpts = ['red', 'black', 'green'].filter(c => c !== choice);
+                    result = loseOpts[Math.floor(Math.random() * loseOpts.length)];
+                } else {
+                    // Small chance to win
+                    const fairR = Math.random();
+                    if (fairR < 0.05) result = 'green';
+                    else if (fairR < 0.525) result = 'red';
+                    else result = 'black';
+                }
+
+                document.getElementById('win-display').textContent = result.toUpperCase();
+                document.getElementById('win-display').style.color = result === 'black' ? '#aaa' : result; // Visual fix
+
+                if (choice === result) {
+                    let mult = 2;
+                    if (choice === 'green') mult = 14;
+
+                    const win = bet * mult;
+                    await updateBalance(win);
+                    showToast(`WIN! ${win}`, 'success');
+                    logGameResult('Roulette', bet, win);
+                } else {
+                    logGameResult('Roulette', bet, 0);
+                    showToast('Loss', 'error');
+                }
+
+                spinning = false;
+                wheel.style.transition = 'none';
+                wheel.style.transform = `rotate(${degrees % 360}deg)`;
+            }, 3000);
+        };
+    </script>
+</body>
+
+</html>

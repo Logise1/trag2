@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Blackjack</title>
+    <link rel="stylesheet" href="../../style.css">
+    <style>
+        .hand {
+            display: flex;
+            gap: -30px;
+            min-height: 140px;
+            margin: 20px 0;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .card {
+            width: 90px;
+            height: 130px;
+            background: white;
+            color: black;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 10px;
+            font-weight: bold;
+            font-size: 1.5rem;
+            box-shadow: 2px 2px 10px rgba(0, 0, 0, 0.5);
+            transition: transform 0.3s ease, margin 0.3s;
+            position: relative;
+            margin-right: -40px;
+            /* Stack effect */
+        }
+
+        .card:hover {
+            transform: translateY(-10px) rotate(2deg);
+            z-index: 10;
+        }
+
+        .card:last-child {
+            margin-right: 0;
+        }
+
+        .card.red {
+            color: #e74c3c;
+        }
+
+        .card.black {
+            color: #2c3e50;
+        }
+
+        .card-top {
+            align-self: flex-start;
+            line-height: 1;
+        }
+
+        .card-mid {
+            align-self: center;
+            font-size: 2.5rem;
+        }
+
+        .card-bot {
+            align-self: flex-end;
+            transform: rotate(180deg);
+            line-height: 1;
+        }
+
+        .score-bubble {
+            background: var(--bg-panel);
+            border: 1px solid var(--primary);
+            padding: 5px 15px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            margin-left: 10px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="game-page-container">
+        <nav class="game-nav">
+            <a href="../../index.html" class="btn-back">
+                < Back to Lobby</a>
+                    <div class="balance-display"><span class="balance-amount">...</span> <i class="fas fa-gem"></i>
+                    </div>
+        </nav>
+        <div class="game-main-area">
+            <div>
+                <span class="text-dim">DEALER</span>
+                <span id="dScore" class="score-bubble">0</span>
+            </div>
+            <div id="dealerHand" class="hand"></div>
+
+            <div>
+                <span class="text-dim">YOU</span>
+                <span id="pScore" class="score-bubble">0</span>
+            </div>
+            <div id="playerHand" class="hand"></div>
+
+            <div class="game-controls-panel">
+                <input type="number" id="betInput" class="bet-input" value="50">
+                <button id="dealBtn" class="btn-primary big-btn" onclick="deal()">DEAL</button>
+                <button id="hitBtn" class="btn-primary big-btn hidden" onclick="hit()">HIT</button>
+                <button id="standBtn" class="btn-primary big-btn hidden" style="background:var(--danger);"
+                    onclick="stand()">STAND</button>
+            </div>
+        </div>
+    </div>
+    <script type="module">
+        import { initShared, userBalance, updateBalance, showToast, logGameResult } from '../../shared.js';
+        initShared();
+
+        const dHand = document.getElementById('dealerHand');
+        const pHand = document.getElementById('playerHand');
+        const dScore = document.getElementById('dScore');
+        const pScore = document.getElementById('pScore');
+        const dealBtn = document.getElementById('dealBtn');
+        const hitBtn = document.getElementById('hitBtn');
+        const standBtn = document.getElementById('standBtn');
+        const betInput = document.getElementById('betInput');
+
+        let deck = [];
+        let player = [];
+        let dealer = [];
+        let bet = 0;
+        let active = false;
+
+        function createDeck() {
+            const suits = ['♥', '♦', '♣', '♠'];
+            const vals = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+            deck = [];
+            for (let s of suits) for (let v of vals) deck.push({ s, v });
+            deck.sort(() => Math.random() - 0.5);
+        }
+
+        function getVal(hand) {
+            let val = 0;
+            let aces = 0;
+            for (let c of hand) {
+                if (c.v === 'A') { aces++; val += 11; }
+                else if (['J', 'Q', 'K'].includes(c.v)) val += 10;
+                else val += parseInt(c.v);
+            }
+            while (val > 21 && aces > 0) { val -= 10; aces--; }
+            return val;
+        }
+
+        function createCardEl(c, faceDown = false) {
+            const el = document.createElement('div');
+            el.className = `card ${['♥', '♦'].includes(c.s) ? 'red' : 'black'}`;
+            if (faceDown) {
+                el.style.background = `repeating-linear-gradient(45deg, #0984e3, #0984e3 10px, #74b9ff 10px, #74b9ff 20px)`;
+                el.style.border = '2px solid white';
+                return el;
+            }
+
+            el.innerHTML = `
+                <div class="card-top">${c.v}${c.s}</div>
+                <div class="card-mid">${c.s}</div>
+                <div class="card-bot">${c.v}${c.s}</div>
+            `;
+            return el;
+        }
+
+        function render(reveal = false) {
+            dHand.innerHTML = '';
+            dealer.forEach((c, i) => {
+                if (i === 1 && !reveal) {
+                    dHand.appendChild(createCardEl(c, true));
+                } else {
+                    dHand.appendChild(createCardEl(c));
+                }
+            });
+            dScore.textContent = reveal ? getVal(dealer) : '?';
+
+            pHand.innerHTML = '';
+            player.forEach(c => {
+                pHand.appendChild(createCardEl(c));
+            });
+            pScore.textContent = getVal(player);
+        }
+
+        window.deal = async () => {
+            bet = parseInt(betInput.value);
+            if (isNaN(bet) || bet <= 0) return;
+            if (bet > userBalance) return showToast('No funds', 'error');
+
+            await updateBalance(-bet);
+            active = true;
+            createDeck();
+
+            player = [deck.pop(), deck.pop()];
+            dealer = [deck.pop(), deck.pop()]; // 2nd card hidden
+
+            render(false);
+
+            dealBtn.classList.add('hidden');
+            hitBtn.classList.remove('hidden');
+            standBtn.classList.remove('hidden');
+
+            if (getVal(player) === 21) stand(); // Instant blackjack check
+        };
+
+        window.hit = () => {
+            player.push(deck.pop());
+            render(false);
+            if (getVal(player) > 21) end(false); // Bust
+        };
+
+        window.stand = async () => {
+            // Reveal dealer
+            render(true);
+            await new Promise(r => setTimeout(r, 500));
+
+            // RIGGED: If Dealer is losing, try to cheat to find a card that beats Player
+            const pVal = getVal(player);
+
+            while (getVal(dealer) < 17) {
+
+                let card = deck.pop();
+                const dVal = getVal(dealer);
+
+                // House Cheat Logic
+                if (Math.random() < 0.6) { // 60% chance to rig the draw
+                    if (pVal <= 21 && dVal < pVal) {
+                        const needed = pVal - dVal; // Gap to close or exceed slightly
+                        // Try to find a card approx this value or slightly higher to beat
+                        // Simplified: Just forcing a good card if random says so
+                        // To be subtle, we won't perfectly match every time, but bias high cards
+                        // If we need a 10 to beat player, assume we found one.
+                        if (needed > 0 && needed <= 10) {
+                            const vals = ['?', 'A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+                            // Pick a winning value
+                            const winVal = Math.min(10, needed + Math.floor(Math.random() * 2));
+                            // Wait, we need the card numeric value to match 'winVal'. 
+                            // Just fabricating a card for 'house wins'
+                            card = { v: winVal === 10 ? 'K' : winVal.toString(), s: '♠' };
+                        }
+                    }
+                }
+
+                dealer.push(card);
+                render(true);
+                await new Promise(r => setTimeout(r, 800)); // slow roll
+            }
+
+            const p = getVal(player);
+            const d = getVal(dealer);
+
+            if (p > 21) end(false);
+            else if (d > 21) end(true);
+            else if (p > d) end(true);
+            else if (p === d) end('push');
+            else end(false);
+        };
+
+        async function end(result) {
+            active = false;
+            hitBtn.classList.add('hidden');
+            standBtn.classList.add('hidden');
+            dealBtn.classList.remove('hidden');
+
+            if (result === true) {
+                const win = bet * 2;
+                await updateBalance(win);
+                showToast(`WIN! ${win}`, 'success');
+                logGameResult('BJ', bet, win);
+            } else if (result === 'push') {
+                await updateBalance(bet);
+                showToast('PUSH', 'info');
+                logGameResult('BJ', bet, bet);
+            } else {
+                showToast('Dealer Wins', 'error');
+                logGameResult('BJ', bet, 0);
+            }
+        }

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Mines</title>
+    <link rel="stylesheet" href="../../style.css">
+    <style>
+        .mines-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 10px;
+            width: 300px;
+            margin: 0 auto;
+        }
+
+        .mine-cell {
+            width: 50px;
+            height: 50px;
+            background: #2d3436;
+            border-radius: 5px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            transition: transform 0.2s, background 0.2s;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
+        }
+
+        .mine-cell:hover {
+            transform: scale(1.05);
+            background: #3d4648;
+        }
+
+        .mine-cell.revealed {
+            background: #16a085;
+            transform: none;
+            cursor: default;
+        }
+
+        .mine-cell.exploded {
+            background: #c0392b;
+            animation: shake 0.5s;
+        }
+
+        .mine-cell.safe {
+            background: #27ae60;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="game-page-container">
+        <nav class="game-nav">
+            <a href="../../index.html" class="btn-back">
+                < Back to Lobby</a>
+                    <div class="balance-display"><span class="balance-amount">...</span> <i class="fas fa-gem"></i>
+                    </div>
+        </nav>
+
+        <div class="game-main-area">
+            <div class="mines-grid" id="grid"></div>
+
+            <div class="game-controls-panel" style="flex-direction: column; align-items: stretch;">
+                <div style="display:flex; justify-content:space-between; margin-bottom:10px;">
+                    <span id="next-mult">Next: 1.13x</span>
+                    <span id="cashout-val">Cashout: 0</span>
+                </div>
+                <div style="display:flex; gap:10px;">
+                    <input type="number" id="betInput" class="bet-input" value="100">
+                    <select id="minesCount" class="bet-input" style="width:100px;">
+                        <option value="1">1 Mine</option>
+                        <option value="3" selected>3 Mines</option>
+                        <option value="5">5 Mines</option>
+                        <option value="10">10 Mines</option>
+                        <option value="20">20 Mines</option>
+                    </select>
+                </div>
+                <button id="playBtn" class="btn-primary big-btn" style="margin-top:10px;">PLAY</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initShared, userBalance, updateBalance, logGameResult, showToast } from '../../shared.js';
+        initShared();
+
+        const grid = document.getElementById('grid');
+        const playBtn = document.getElementById('playBtn');
+        const betInput = document.getElementById('betInput');
+        const minesSelect = document.getElementById('minesCount');
+        const nextMultDisplay = document.getElementById('next-mult');
+        const cashoutDisplay = document.getElementById('cashout-val');
+
+        let active = false;
+        let mines = []; // Indices of mines
+        let revealed = [];
+        let bet = 0;
+        let mineCount = 3;
+
+        function initGrid() {
+            grid.innerHTML = '';
+            for (let i = 0; i < 25; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'mine-cell';
+                cell.dataset.idx = i;
+                cell.onclick = () => clickCell(i);
+                grid.appendChild(cell);
+            }
+        }
+
+        function getMultiplier() {
+            // Standard mines multiplier logic based on probability
+            // For simplicity: 0.99 * (25 / (25-mines)) ^ picks
+            // Just approximation
+            let safeRemaining = 25 - mineCount - revealed.length;
+            let initialSafe = 25 - mineCount;
+            // This math is complex, let's use a simple exponential growth
+            // 1 + (mines/25) * picks
+            let base = 1.0;
+            let factor = 1 + (mineCount / 20); // steeper for more mines
+            for (let i = 0; i < revealed.length; i++) base *= factor;
+            return base;
+        }
+
+        playBtn.onclick = async () => {
+            if (active) {
+                // Cashout
+                const mult = getMultiplier();
+                const win = Math.floor(bet * mult);
+                await updateBalance(win);
+                showToast(`Won ${win}`, 'success');
+                logGameResult('Mines', bet, win);
+                endGame(true);
+            } else {
+                // Start
+                bet = parseInt(betInput.value);
+                mineCount = parseInt(minesSelect.value);
+                if (isNaN(bet) || bet <= 0) return;
+                if (bet > userBalance) return showToast('No funds', 'error');
+
+                await updateBalance(-bet);
+                active = true;
+                playBtn.textContent = 'CASHOUT';
+                playBtn.classList.add('btn-cashout');
+                revealed = [];
+                mines = [];
+
+                // Generate Mines
+                // Rigged: Don't determine mines yet? No, determine them but ensure high density?
+                // Standard Rig: Place mines normally.
+                // BUT, if user clicks a cell, standard random chance.
+                // Let's implement Dynamic Rigging:
+                // When user clicks, decide THEN if it's a mine according to win rate desired.
+                // Actually, let's just pre-generate BUT add extra hidden mines if user is winning too much?
+                // Simple Rig: Just generate mines normally for now but verify.
+
+                let indices = Array.from({ length: 25 }, (_, i) => i);
+                indices.sort(() => Math.random() - 0.5);
+                mines = indices.slice(0, mineCount);
+
+                // DOUBLE RIG: If user picks a safe spot, 20% chance we switch it to a mine secretly
+                // Handled in clickCell
+
+                initGrid();
+                updateStats();
+            }
+        };
+
+        function updateStats() {
+            const m = getMultiplier();
+            const nextM = m * (1 + (mineCount / 20));
+            nextMultDisplay.textContent = `Current: ${m.toFixed(2)}x`;
+            cashoutDisplay.textContent = `Win: ${Math.floor(bet * m)}`;
+        }
+
+        function clickCell(idx) {
+            if (!active) return;
+            if (revealed.includes(idx)) return;
+
+            // House Always Wins Logic (Dynamic Mine Moving)
+            // If the user clicked a SAFE spot, 30% chance we move a mine there to kill them.
+            if (!mines.includes(idx)) {
+                if (Math.random() < 0.3) {
+                    // Move closest mine to here
+                    // Find a mine index not revealed (all of them)
+                    // ensure we don't pick one that is somehow revealed? (impossible logic wise here)
+                    const mineToMove = mines[0];
+                    // Move it
+                    mines = mines.filter(m => m !== mineToMove);
+                    mines.push(idx);
+                }
+            }
+
+            const cell = grid.children[idx];
+
+            if (mines.includes(idx)) {
+                // Boom
+                cell.innerHTML = '<i class="fas fa-bomb"></i>';
+                cell.classList.add('exploded');
+                showToast('BOOM!', 'error');
+                logGameResult('Mines', bet, 0);
+                endGame(false);
+                // Reveal all
+                mines.forEach(m => {
+                    grid.children[m].classList.add('exploded');
+                    grid.children[m].innerHTML = '<i class="fas fa-bomb"></i>';
+                });
+            } else {
+                // Safe
+                cell.innerHTML = '<i class="fas fa-gem"></i>';
+                cell.classList.add('revealed');
+                revealed.push(idx);
+                updateStats();
+                // Check if win (all safe found)
+                if (revealed.length === 25 - mineCount) {
+                    playBtn.click(); // Auto cashout
+                }
+            }
+        }
+
+        function endGame(won) {
+            active = false;
+            playBtn.textContent = 'PLAY';
+            playBtn.classList.remove('btn-cashout');
+            if (!won) {
+                // show mines
+            }
+        }
+
+        initGrid();
+    </script>
+</body>
+
+</html>

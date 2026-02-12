@@ -1,0 +1,5 @@
+/* Shared Game Styles to ensure consistency inside iframes */
+/* This is optional if we just link the main style.css, but useful for iframe specific tweaks */
+body {
+    user-select: none;
+}

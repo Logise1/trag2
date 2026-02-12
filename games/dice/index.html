@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Dice</title>
+    <link rel="stylesheet" href="../../style.css">
+    <style>
+        .dice-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .slider-container {
+            width: 80%;
+            position: relative;
+            height: 40px;
+            background: #2d3436;
+            border-radius: 20px;
+            margin: 20px 0;
+        }
+
+        .slider-fill {
+            height: 100%;
+            background: var(--accent);
+            border-radius: 20px 0 0 20px;
+            width: 50%;
+            transition: width 0.2s;
+        }
+
+        .result-marker {
+            position: absolute;
+            top: -10px;
+            width: 4px;
+            height: 60px;
+            background: white;
+            transform: translateX(-50%);
+            left: 50%;
+            display: none;
+            box-shadow: 0 0 10px white;
+        }
+
+        .dice-val {
+            font-size: 5rem;
+            font-weight: bold;
+            color: var(--text-main);
+            text-shadow: 0 0 20px var(--primary);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="game-page-container">
+        <nav class="game-nav">
+            <a href="../../index.html" class="btn-back">
+                < Back to Lobby</a>
+                    <div class="balance-display"><span class="balance-amount">...</span> <i class="fas fa-gem"></i>
+                    </div>
+        </nav>
+
+        <div class="game-main-area">
+            <div class="dice-container">
+                <div class="dice-val" id="diceVal">50.00</div>
+                <div class="slider-container">
+                    <div class="slider-fill" id="fill"></div>
+                    <div class="result-marker" id="marker"></div>
+                </div>
+
+                <div style="display:flex; gap:20px; align-items:center;">
+                    <button class="btn-primary" onclick="setMode('under')" id="underBtn"
+                        style="background:var(--accent)">Under 50</button>
+                    <button class="btn-primary" onclick="setMode('over')" id="overBtn" style="background:#333">Over
+                        50</button>
+                </div>
+            </div>
+
+            <div class="game-controls-panel">
+                <input type="number" id="betInput" class="bet-input" value="50">
+                <button id="rollBtn" class="btn-primary big-btn">ROLL</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initShared, userBalance, updateBalance, logGameResult, showToast } from '../../shared.js';
+        initShared();
+
+        const rollBtn = document.getElementById('rollBtn');
+        const betInput = document.getElementById('betInput');
+        const diceVal = document.getElementById('diceVal');
+        const marker = document.getElementById('marker');
+        const fill = document.getElementById('fill');
+
+        let mode = 'under';
+
+        window.setMode = (m) => {
+            mode = m;
+            document.getElementById('underBtn').style.background = m === 'under' ? 'var(--accent)' : '#333';
+            document.getElementById('overBtn').style.background = m === 'over' ? 'var(--accent)' : '#333';
+            fill.style.width = m === 'under' ? '50%' : '50%';
+            fill.style.background = m === 'under' ? 'var(--accent)' : '#e74c3c';
+            // Actually usually Dice is a slider. Simplified here to 50/50 check.
+        };
+
+        rollBtn.onclick = async () => {
+            const bet = parseInt(betInput.value);
+            if (isNaN(bet) || bet <= 0) return;
+            if (bet > userBalance) return showToast('No funds', 'error');
+
+            await updateBalance(-bet);
+            rollBtn.disabled = true;
+            marker.style.display = 'none';
+
+            // Animation
+            let val = 50.00;
+            const interval = setInterval(() => {
+                val = (Math.random() * 100).toFixed(2);
+                diceVal.textContent = val;
+            }, 50);
+
+            setTimeout(async () => {
+                clearInterval(interval);
+
+                // RIGGED RESULT
+                // If user chose Under (needs < 50), bias result to be > 50.
+                // If user chose Over (needs > 50), bias result to be < 50.
+                // 70% Rig Chance
+
+                let result;
+                if (Math.random() < 0.70) {
+                    if (mode === 'under') result = 50 + Math.random() * 50; // Force Over
+                    else result = Math.random() * 50; // Force Under
+                } else {
+                    result = Math.random() * 100; // Fair
+                }
+
+                diceVal.textContent = result.toFixed(2);
+                marker.style.left = result + '%';
+                marker.style.display = 'block';
+
+                const win = (mode === 'under' && result < 50) || (mode === 'over' && result > 50);
+
+                if (win) {
+                    const payout = Math.floor(bet * 1.96); // House edge naturally built in slightly (4% edge)
+                    await updateBalance(payout);
+                    showToast(`WIN ${payout}`, 'success');
+                    logGameResult('Dice', bet, payout);
+                } else {
+                    showToast('Loss', 'error');
+                    logGameResult('Dice', bet, 0);
+                }
+
+                rollBtn.disabled = false;
+            }, 1000);
+        };
+    </script>
+</body>
+
+</html>
